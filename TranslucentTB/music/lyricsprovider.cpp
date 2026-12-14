@@ -98,49 +98,55 @@ uint64_t LyricsProvider::RequestLyrics(std::wstring title, std::wstring artist, 
 
 	std::thread([state = std::move(state), gen, title = std::move(title), artist = std::move(artist), durationMs, needCover, neteaseSongId, cacheKey, callback = std::move(callback)]() mutable
 	{
-		if (state->Destroyed.load(std::memory_order_acquire) || state->Generation.load(std::memory_order_acquire) != gen)
+		try
 		{
-			return;
-		}
-
-		LyricFetchResult result;
-		if (neteaseSongId > 0)
-		{
-			if (auto byId = FetchFromNetEaseById(neteaseSongId, durationMs, needCover))
+			if (state->Destroyed.load(std::memory_order_acquire) || state->Generation.load(std::memory_order_acquire) != gen)
 			{
-				result = std::move(*byId);
+				return;
+			}
+
+			LyricFetchResult result;
+			if (neteaseSongId > 0)
+			{
+				if (auto byId = FetchFromNetEaseById(neteaseSongId, durationMs, needCover))
+				{
+					result = std::move(*byId);
+				}
+			}
+			else if (auto netease = FetchFromNetEase(title, artist, durationMs, needCover))
+			{
+				result = std::move(*netease);
+			}
+
+			if (!result.Lyrics.HasSynced && !title.empty() && !state->Destroyed.load(std::memory_order_acquire) && state->Generation.load(std::memory_order_acquire) == gen)
+			{
+				if (auto lrclib = FetchFromLrcLib(title, artist, durationMs); lrclib && lrclib->HasSynced)
+				{
+					result.Lyrics = std::move(*lrclib);
+				}
+			}
+
+			if (state->Destroyed.load(std::memory_order_acquire))
+			{
+				return;
+			}
+
+			{
+				std::scoped_lock lock(state->CacheMutex);
+				if (state->Cache.size() > 96)
+				{
+					state->Cache.clear();
+				}
+				state->Cache[cacheKey] = result;
+			}
+
+			if (!state->Destroyed.load(std::memory_order_acquire) && state->Generation.load(std::memory_order_acquire) == gen && callback)
+			{
+				callback(gen, std::move(result));
 			}
 		}
-		else if (auto netease = FetchFromNetEase(title, artist, durationMs, needCover))
+		catch (...)
 		{
-			result = std::move(*netease);
-		}
-
-		if (!result.Lyrics.HasSynced && !title.empty() && !state->Destroyed.load(std::memory_order_acquire) && state->Generation.load(std::memory_order_acquire) == gen)
-		{
-			if (auto lrclib = FetchFromLrcLib(title, artist, durationMs); lrclib && lrclib->HasSynced)
-			{
-				result.Lyrics = std::move(*lrclib);
-			}
-		}
-
-		if (state->Destroyed.load(std::memory_order_acquire))
-		{
-			return;
-		}
-
-		{
-			std::scoped_lock lock(state->CacheMutex);
-			if (state->Cache.size() > 96)
-			{
-				state->Cache.clear();
-			}
-			state->Cache[cacheKey] = result;
-		}
-
-		if (!state->Destroyed.load(std::memory_order_acquire) && state->Generation.load(std::memory_order_acquire) == gen && callback)
-		{
-			callback(gen, std::move(result));
 		}
 	}).detach();
 

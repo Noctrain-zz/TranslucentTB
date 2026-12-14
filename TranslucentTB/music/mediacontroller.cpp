@@ -422,19 +422,21 @@ void MediaController::UpdateTimeline(const Session &session)
 	}
 }
 
-void MediaController::TriggerLyricsFetchLocked(const std::wstring &title, const std::wstring &artist, int64_t durationMs, bool needCover, int64_t neteaseSongId)
+void MediaController::TriggerLyricsFetch(const std::wstring &title, const std::wstring &artist, int64_t durationMs, bool needCover, int64_t neteaseSongId)
 {
+	// IMPORTANT: Caller must NOT hold m_Mutex because RequestLyrics may invoke callback synchronously on cache hit.
+	const uint64_t expectedGen = m_ActiveLyricGen.fetch_add(1, std::memory_order_acq_rel) + 1;
 	auto alive = m_Alive;
-	const uint64_t gen = m_LyricsProvider.RequestLyrics(title, artist, durationMs, needCover,
-		[this, alive](uint64_t completedGen, LyricFetchResult res)
+	m_LyricsProvider.RequestLyrics(title, artist, durationMs, needCover,
+		[this, alive, expectedGen](uint64_t, LyricFetchResult res)
 		{
-			if (!alive->load(std::memory_order_acquire))
+			if (!alive->load(std::memory_order_acquire) || m_ActiveLyricGen.load(std::memory_order_acquire) != expectedGen)
 			{
 				return;
 			}
 			{
 				std::scoped_lock lock(m_Mutex);
-				if (m_ActiveLyricGen != completedGen)
+				if (m_ActiveLyricGen.load(std::memory_order_acquire) != expectedGen)
 				{
 					return;
 				}
@@ -453,7 +455,6 @@ void MediaController::TriggerLyricsFetchLocked(const std::wstring &title, const 
 			NotifyChanged();
 		},
 		neteaseSongId);
-	m_ActiveLyricGen = gen;
 }
 
 winrt::fire_and_forget MediaController::RefreshMediaPropertiesAsync(Session session, uint64_t requestId, std::shared_ptr<std::atomic<bool>> alive)
@@ -502,6 +503,8 @@ winrt::fire_and_forget MediaController::RefreshMediaPropertiesAsync(Session sess
 		}
 
 		bool trackChanged = false;
+		bool needCover = false;
+		int64_t fetchDurationMs = 0;
 
 		{
 			std::scoped_lock lock(m_Mutex);
@@ -515,6 +518,7 @@ winrt::fire_and_forget MediaController::RefreshMediaPropertiesAsync(Session sess
 			m_State.Artist = artist;
 			m_State.Album = album;
 			const bool hasCover = !coverBytes.empty();
+			needCover = !hasCover;
 			m_State.CoverBytes = std::move(coverBytes);
 			m_State.CoverVersion++;
 
@@ -528,8 +532,13 @@ winrt::fire_and_forget MediaController::RefreshMediaPropertiesAsync(Session sess
 					m_BasePositionMs = 0;
 					m_BaseTimestamp = std::chrono::steady_clock::now();
 				}
-				TriggerLyricsFetchLocked(title, artist, m_State.DurationMs, !hasCover);
+				fetchDurationMs = m_State.DurationMs;
 			}
+		}
+
+		if (trackChanged)
+		{
+			TriggerLyricsFetch(title, artist, fetchDurationMs, needCover);
 		}
 
 		UpdateTimeline(session);
@@ -744,6 +753,9 @@ void MediaController::PollFallbackPlayers()
 	}
 
 	bool changed = false;
+	bool shouldFetchLyrics = false;
+	int64_t fetchDurationMs = 0;
+	int64_t fetchSongId = 0;
 
 	{
 		std::scoped_lock lock(m_Mutex);
@@ -762,7 +774,12 @@ void MediaController::PollFallbackPlayers()
 		const bool wasAlreadyFallback = m_UsingFallbackPlayer;
 		const int64_t newSongId = hasElog ? elog.SongId : 0;
 		const bool songIdChanged = (newSongId > 0 && m_FallbackSongId != newSongId);
-		const bool trackChanged = (!m_UsingFallbackPlayer || m_State.Title != title || m_State.Artist != artist || songIdChanged);
+		const bool titleChanged = (m_State.Title != title || m_State.Artist != artist);
+		// When elog already tracks an exact songId, a delayed window-title update for the same songId
+		// should only refresh the displayed title/artist without wiping lyrics/cover or re-fetching.
+		const bool trackChanged = !m_UsingFallbackPlayer ||
+								  songIdChanged ||
+								  (newSongId <= 0 && titleChanged);
 		const bool playStateChanged = (m_State.IsPlaying != isAudioActive || !m_State.HasSession);
 
 		// Keep exact millisecond sync with cloudmusic.elog across seeks, pauses, and mid-song startup
@@ -798,7 +815,7 @@ void MediaController::PollFallbackPlayers()
 			}
 		}
 
-		if (trackChanged || playStateChanged || posResynced)
+		if (trackChanged || titleChanged || playStateChanged || posResynced)
 		{
 			m_UsingFallbackPlayer = true;
 			m_State.HasSession = true;
@@ -821,31 +838,41 @@ void MediaController::PollFallbackPlayers()
 				m_State.TrackVersion++;
 				m_State.CoverVersion++;
 				m_State.LyricsVersion++;
-				TriggerLyricsFetchLocked(title, artist, m_State.DurationMs, true, newSongId);
+				shouldFetchLyrics = true;
+				fetchDurationMs = m_State.DurationMs;
+				fetchSongId = newSongId;
 			}
-			else if (playStateChanged)
+			else
 			{
-				if (hasElog)
+				if (titleChanged)
 				{
-					m_BasePositionMs = elogPosMs;
-					m_BaseTimestamp = now;
-					if (!isAudioActive)
-					{
-						m_State.LastPausedTime = now;
-					}
+					m_State.Title = title;
+					m_State.Artist = artist;
 				}
-				else
+				if (playStateChanged)
 				{
-					if (m_State.IsPlaying && !isAudioActive)
+					if (hasElog)
 					{
-						const auto elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(now - m_BaseTimestamp).count();
-						m_BasePositionMs = std::max<int64_t>(0, m_BasePositionMs + elapsed);
+						m_BasePositionMs = elogPosMs;
 						m_BaseTimestamp = now;
-						m_State.LastPausedTime = now;
+						if (!isAudioActive)
+						{
+							m_State.LastPausedTime = now;
+						}
 					}
-					else if (!m_State.IsPlaying && isAudioActive)
+					else
 					{
-						m_BaseTimestamp = now;
+						if (m_State.IsPlaying && !isAudioActive)
+						{
+							const auto elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(now - m_BaseTimestamp).count();
+							m_BasePositionMs = std::max<int64_t>(0, m_BasePositionMs + elapsed);
+							m_BaseTimestamp = now;
+							m_State.LastPausedTime = now;
+						}
+						else if (!m_State.IsPlaying && isAudioActive)
+						{
+							m_BaseTimestamp = now;
+						}
 					}
 				}
 			}
@@ -857,6 +884,12 @@ void MediaController::PollFallbackPlayers()
 			}
 			changed = true;
 		}
+	}
+
+	// Trigger lyrics fetch strictly outside m_Mutex to prevent recursive lock on synchronous cache hits
+	if (shouldFetchLyrics)
+	{
+		TriggerLyricsFetch(title, artist, fetchDurationMs, true, fetchSongId);
 	}
 
 	if (changed)

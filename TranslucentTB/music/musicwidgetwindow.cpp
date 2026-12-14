@@ -1373,26 +1373,38 @@ LRESULT MusicWidgetWindow::MessageHandler(UINT uMsg, WPARAM wParam, LPARAM lPara
 	switch (uMsg)
 	{
 	case WM_APP_MEDIA_UPDATED:
-		if (m_Media)
+		try
 		{
-			m_Snapshot = m_Media->GetSnapshot();
-			m_RenderDirty = true;
-			if (m_RenderedTrackVersion != m_Snapshot.TrackVersion)
+			if (m_Media)
 			{
-				m_RenderedTrackVersion = m_Snapshot.TrackVersion;
-				m_LastLyricIndex = static_cast<size_t>(-1);
-				m_MarqueeOffset = 0.0f;
-				m_MarqueePauseTimer = 0.8f;
-				m_MarqueeWaitingEnd = false;
+				m_Snapshot = m_Media->GetSnapshot();
+				m_RenderDirty = true;
+				if (m_RenderedTrackVersion != m_Snapshot.TrackVersion)
+				{
+					m_RenderedTrackVersion = m_Snapshot.TrackVersion;
+					m_LastLyricIndex = static_cast<size_t>(-1);
+					m_MarqueeOffset = 0.0f;
+					m_MarqueePauseTimer = 0.8f;
+					m_MarqueeWaitingEnd = false;
+				}
 			}
+			TickAnimation();
 		}
-		TickAnimation();
+		catch (...)
+		{
+		}
 		return 0;
 
 	case WM_TIMER:
 		if (wParam == TIMER_TICK_ID || wParam == TIMER_SLOW_ID)
 		{
-			TickAnimation();
+			try
+			{
+				TickAnimation();
+			}
+			catch (...)
+			{
+			}
 		}
 		return 0;
 

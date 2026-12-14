@@ -76,7 +76,7 @@ private:
 	void UpdatePlaybackInfo(const Session &session);
 	void UpdateTimeline(const Session &session);
 	winrt::fire_and_forget RefreshMediaPropertiesAsync(Session session, uint64_t requestId, std::shared_ptr<std::atomic<bool>> alive);
-	void TriggerLyricsFetchLocked(const std::wstring &title, const std::wstring &artist, int64_t durationMs, bool needCover, int64_t neteaseSongId = 0);
+	void TriggerLyricsFetch(const std::wstring &title, const std::wstring &artist, int64_t durationMs, bool needCover, int64_t neteaseSongId = 0);
 	static bool IsProcessPlayingAudio(const std::wstring &processNameLower);
 	static void SendMediaKey(WORD vk) noexcept;
 	void NotifyChanged();
@@ -104,7 +104,7 @@ private:
 	int64_t m_BasePositionMs = 0;
 	std::chrono::steady_clock::time_point m_BaseTimestamp {};
 	bool m_HasSmtcTimeline = false;
-	uint64_t m_ActiveLyricGen = 0;
+	std::atomic<uint64_t> m_ActiveLyricGen { 0 };
 
 	// Cached WASAPI & elog state for NetEase Cloud Music fallback
 	NetEaseElogTracker m_ElogTracker;
