@@ -16,6 +16,7 @@
 #include "dynamicloader.hpp"
 #include "managers/configmanager.hpp"
 #include "mainappwindow.hpp"
+#include "music/musicwidgetwindow.hpp"
 #include "managers/startupmanager.hpp"
 #include "taskbar/taskbarattributeworker.hpp"
 #include "uwp/dynamicdependency.hpp"
@@ -37,6 +38,7 @@ class Application final {
 	winrt::TranslucentTB::Xaml::App m_XamlApp;
 	wuxh::WindowsXamlManager m_XamlManager;
 	MainAppWindow m_AppWindow;
+	MusicWidgetWindow m_MusicWidget;
 	Window m_WelcomePage;
 
 	XamlThreadPool m_Xaml;

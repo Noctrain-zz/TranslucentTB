@@ -99,6 +99,43 @@
       },
       "uniqueItems": true,
       "type": "array"
+    },
+    "MusicWidget": {
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "show_lyrics": {
+          "type": "boolean"
+        },
+        "hide_on_fullscreen": {
+          "type": "boolean"
+        },
+        "hide_when_idle": {
+          "type": "boolean"
+        },
+        "idle_timeout_seconds": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 600
+        },
+        "width": {
+          "type": "integer",
+          "minimum": 200,
+          "maximum": 680
+        },
+        "left_margin": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 200
+        },
+        "lyrics_offset_ms": {
+          "type": "integer",
+          "minimum": -30000,
+          "maximum": 30000
+        }
+      },
+      "type": "object"
     }
   },
   "properties": {
@@ -122,6 +159,9 @@
     },
     "battery_saver_appearance": {
       "$ref": "#/$defs/OptionalTaskbarAppearance"
+    },
+    "music_widget": {
+      "$ref": "#/$defs/MusicWidget"
     },
     "ignored_windows": {
       "properties": {

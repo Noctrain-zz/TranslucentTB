@@ -6,6 +6,7 @@
 #include <string_view>
 #include <optional>
 
+#include "musicwidgetconfig.hpp"
 #include "optionaltaskbarappearance.hpp"
 #include "rapidjsonhelper.hpp"
 #include "ruledtaskbarappearance.hpp"
@@ -45,6 +46,9 @@ public:
 	OptionalTaskbarAppearance TaskViewOpenedAppearance = { true, ACCENT_NORMAL, { 0, 0, 0, 0 }, false, true, 9.0f };
 	OptionalTaskbarAppearance BatterySaverAppearance = { false, ACCENT_ENABLE_GRADIENT, { 0, 0, 0, 0 }, true, false, 9.0f };
 
+	// Music Widget
+	MusicWidgetConfig MusicWidget;
+
 	// Advanced
 	WindowFilter IgnoredWindows;
 	std::optional<bool> HideTray;
@@ -65,6 +69,7 @@ public:
 		rjh::Serialize(writer, SearchOpenedAppearance, SEARCH_KEY);
 		rjh::Serialize(writer, TaskViewOpenedAppearance, TASKVIEW_KEY);
 		rjh::Serialize(writer, BatterySaverAppearance, BATTERYSAVER_KEY);
+		rjh::Serialize(writer, MusicWidget, MUSIC_WIDGET_KEY);
 		rjh::Serialize(writer, IgnoredWindows, IGNORED_WINDOWS_KEY);
 		rjh::Serialize(writer, HideTray, TRAY_KEY);
 		rjh::Serialize(writer, DisableSaving, SAVING_KEY);
@@ -114,6 +119,10 @@ public:
 			else if (key == BATTERYSAVER_KEY)
 			{
 				rjh::Deserialize(it->value, BatterySaverAppearance, key, unknownKeyCallback);
+			}
+			else if (key == MUSIC_WIDGET_KEY)
+			{
+				rjh::Deserialize(it->value, MusicWidget, key, unknownKeyCallback);
 			}
 			else if (key == IGNORED_WINDOWS_KEY)
 			{
@@ -184,6 +193,7 @@ private:
 	static constexpr std::wstring_view SEARCH_KEY = L"search_opened_appearance";
 	static constexpr std::wstring_view TASKVIEW_KEY = L"task_view_opened_appearance";
 	static constexpr std::wstring_view BATTERYSAVER_KEY = L"battery_saver_appearance";
+	static constexpr std::wstring_view MUSIC_WIDGET_KEY = L"music_widget";
 	static constexpr std::wstring_view IGNORED_WINDOWS_KEY = L"ignored_windows";
 	static constexpr std::wstring_view TRAY_KEY = L"hide_tray";
 	static constexpr std::wstring_view SAVING_KEY = L"disable_saving";

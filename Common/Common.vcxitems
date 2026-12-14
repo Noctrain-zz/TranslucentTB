@@ -23,6 +23,7 @@
     <ClInclude Include="$(MSBuildThisFileDirectory)undoc\winternl.hpp" />
     <ClInclude Include="$(MSBuildThisFileDirectory)util\color.hpp" />
     <ClInclude Include="$(MSBuildThisFileDirectory)config\config.hpp" />
+    <ClInclude Include="$(MSBuildThisFileDirectory)config\musicwidgetconfig.hpp" />
     <ClInclude Include="$(MSBuildThisFileDirectory)config\optionaltaskbarappearance.hpp" />
     <ClInclude Include="$(MSBuildThisFileDirectory)config\rapidjsonhelper.hpp" />
     <ClInclude Include="$(MSBuildThisFileDirectory)config\taskbarappearance.hpp" />

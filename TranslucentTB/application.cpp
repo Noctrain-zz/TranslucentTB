@@ -15,6 +15,7 @@ void Application::ConfigurationChanged(void *context)
 	const auto that = static_cast<Application *>(context);
 	that->m_Worker.ConfigurationChanged();
 	that->m_AppWindow.ConfigurationChanged();
+	that->m_MusicWidget.ConfigurationChanged();
 }
 
 winrt::TranslucentTB::Xaml::App Application::CreateXamlApp() try
@@ -100,6 +101,7 @@ Application::Application(HINSTANCE hInst, std::optional<std::filesystem::path> s
 	m_XamlApp(CreateXamlApp()),
 	m_XamlManager(UWP::CreateXamlManager()),
 	m_AppWindow(*this, !fileExists, storageFolder.has_value(), hInst, m_Loader),
+	m_MusicWidget(hInst, m_Config),
 	m_Xaml(hInst),
 	m_ShuttingDown(false),
 	m_Dispatcher(winrt::Windows::System::DispatcherQueue::GetForCurrentThread())
@@ -211,6 +213,7 @@ winrt::fire_and_forget Application::Shutdown()
 			}
 
 			// exit
+			m_MusicWidget.Shutdown();
 			PostQuitMessage(hasWelcomePage ? 1 : 0);
 		}
 		else

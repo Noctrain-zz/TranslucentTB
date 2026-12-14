@@ -72,7 +72,7 @@
       <PreprocessorDefinitions>_TRANSLUCENTTB_EXE;WINRT_NO_MODULE_LOCK;%(PreprocessorDefinitions)</PreprocessorDefinitions>
     </ClCompile>
     <Link>
-      <AdditionalDependencies>advapi32.lib;comctl32.lib;coremessaging.lib;delayimp.lib;dwmapi.lib;gdi32.lib;mincore.lib;ole32.lib;pathcch.lib;runtimeobject.lib;shcore.lib;shell32.lib;shlwapi.lib;user32.lib;onecore.lib</AdditionalDependencies>
+      <AdditionalDependencies>advapi32.lib;comctl32.lib;coremessaging.lib;d2d1.lib;delayimp.lib;dwmapi.lib;dwrite.lib;gdi32.lib;mincore.lib;ole32.lib;pathcch.lib;runtimeobject.lib;shcore.lib;shell32.lib;shlwapi.lib;user32.lib;windowscodecs.lib;winhttp.lib;onecore.lib</AdditionalDependencies>
       <DelayLoadDLLs>api-ms-win-appmodel-runtime-l1-1-5.dll</DelayLoadDLLs>
       <SubSystem>Windows</SubSystem>
     </Link>
@@ -84,6 +84,9 @@
     <ClCompile Include="managers\configmanager.cpp" />
     <ClCompile Include="folderwatcher.cpp" />
     <ClCompile Include="mainappwindow.cpp" />
+    <ClCompile Include="music\lyricsprovider.cpp" />
+    <ClCompile Include="music\mediacontroller.cpp" />
+    <ClCompile Include="music\musicwidgetwindow.cpp" />
     <ClCompile Include="managers\startupmanager.cpp" />
     <ClCompile Include="taskbar\taskbarattributeworker.cpp" />
     <ClCompile Include="main.cpp" />
@@ -107,6 +110,9 @@
     <ClInclude Include="managers\configmanager.hpp" />
     <ClInclude Include="folderwatcher.hpp" />
     <ClInclude Include="mainappwindow.hpp" />
+    <ClInclude Include="music\lyricsprovider.hpp" />
+    <ClInclude Include="music\mediacontroller.hpp" />
+    <ClInclude Include="music\musicwidgetwindow.hpp" />
     <ClInclude Include="managers\startupmanager.hpp" />
     <ClInclude Include="taskbar\launchervisibilitysink.hpp" />
     <ClInclude Include="tray\basecontextmenu.hpp" />
@@ -153,13 +159,13 @@
       <Project>{62cd9de0-af10-40f0-b72c-7a7b5bbba3c7}</Project>
       <DeploymentContent>true</DeploymentContent>
     </ProjectReference>
-    <ProjectReference Include="..\WindowsUdk\WindowsUdk.vcxproj">
+    <ProjectReference Include="..\WindowsUdk\WindowsUdk.vcxproj" Condition="'$(UsePrebuiltXamlWinmd)'!='true'">
       <Project>{55ed608b-b142-43a8-b42f-bbf292a61cbd}</Project>
       <DeploymentContent>false</DeploymentContent>
       <!-- Prevent the .winmd from showing up in the final output. -->
       <Private>false</Private>
     </ProjectReference>
-    <ProjectReference Include="..\Xaml\Xaml.vcxproj">
+    <ProjectReference Include="..\Xaml\Xaml.vcxproj" Condition="'$(UsePrebuiltXamlWinmd)'!='true'">
       <Project>{9875d8e1-9594-445e-a0e4-07c6027f85e0}</Project>
       <DeploymentContent>true</DeploymentContent>
       <!--
@@ -168,6 +174,17 @@
       -->
       <Private>false</Private>
     </ProjectReference>
+  </ItemGroup>
+  <ItemGroup Condition="'$(UsePrebuiltXamlWinmd)'=='true'">
+    <Reference Include="..\x64\Release\WinMDs\WindowsUdk\WindowsUdk.winmd">
+      <IsWinMDFile>true</IsWinMDFile>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="..\x64\Release\WinMDs\Merged\TranslucentTB.Xaml.winmd">
+      <IsWinMDFile>true</IsWinMDFile>
+      <Implementation>Xaml.dll</Implementation>
+      <Private>false</Private>
+    </Reference>
   </ItemGroup>
   <ItemGroup>
     <Manifest Include="resources\TranslucentTB.manifest" />
