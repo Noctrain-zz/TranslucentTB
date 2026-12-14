@@ -9,6 +9,21 @@
 
 A lightweight (uses a few MB of RAM and almost no CPU) utility that makes the Windows taskbar translucent/transparent on Windows 10 and Windows 11.
 
+> [!IMPORTANT]
+> **Fork Notice (Windows 11 Centered Taskbar Layout) / Fork 说明（专为 Win11 居中任务栏优化）**
+>
+> - **English**: This fork is specifically designed and optimized for **Windows 11 centered taskbar layout**, placing an integrated transparent **music & synced lyrics widget** into the unused bottom-left area of the taskbar inside the single `TranslucentTB.exe` process (no extra background daemon). For the best visual alignment, keep Windows 11 taskbar alignment set to **Center** and turn off the built-in Windows **Widgets** button (`Taskbar settings -> Widgets: Off`) to avoid overlap.
+> - **中文说明**：本 Fork 版本**专门针对 Windows 11 居中任务栏布局优化**，直接将极简透明的**音乐播放与实时滚动歌词组件**内置于 `TranslucentTB.exe` 主进程中（零额外后台进程），利用透明化后任务栏左侧的空白区域实现视觉平衡。为避免遮挡重叠，建议在 Windows 11 任务栏设置中保持**图标居中对齐**，并关闭系统自带的左下角「小组件」入口。
+
+### What's New in This Fork / 本 Fork 新增特性
+
+- **Integrated Left-Side Music & Synced Lyrics Widget / 内置任务栏左侧音乐与实时歌词组件**
+  - **Transparent by default**: Rounded album art + crisp DirectWrite text with soft drop shadow; smoothly reveals a subtle frosted-glass pill, progress hairline, and `Previous / Play-Pause / Next` vector controls on hover.
+  - **Synced Lyrics**: Automatically fetches synced LRC lyrics (NetEase Cloud Music + LRCLIB fallback) with duration-paced smooth horizontal scrolling for long lines and quick `±0.5s` right-click timing offset adjustment.
+  - **Universal Media Support**: Native Windows SMTC (`GlobalSystemMediaTransportControls`) support for browsers and media players, plus built-in fallback detection for NetEase Cloud Music desktop (`cloudmusic.exe`) via window title + multi-endpoint WASAPI audio state.
+  - **Smart Auto-Hide**: Automatically hides during fullscreen video/games and fades out when idle/paused.
+  - **Hot-Reloadable Settings**: Configurable directly inside `settings.json` under `music_widget` (`enabled`, `show_lyrics`, `hide_on_fullscreen`, `hide_when_idle`, `idle_timeout_seconds`, `width`, `left_margin`, `lyrics_offset_ms`).
+
 ## Features
 
 - Advanced **color picker** supporting alpha and live preview to change the taskbar's color.
