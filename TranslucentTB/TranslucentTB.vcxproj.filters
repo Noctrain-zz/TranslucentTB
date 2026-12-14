@@ -48,6 +48,9 @@
     <ClCompile Include="music\musicwidgetwindow.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
+    <ClCompile Include="music\neteaseelog.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
     <ClCompile Include="application.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
@@ -123,6 +126,9 @@
       <Filter>Header Files</Filter>
     </ClInclude>
     <ClInclude Include="music\musicwidgetwindow.hpp">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="music\neteaseelog.hpp">
       <Filter>Header Files</Filter>
     </ClInclude>
     <ClInclude Include="folderwatcher.hpp">

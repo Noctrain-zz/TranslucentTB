@@ -87,6 +87,7 @@
     <ClCompile Include="music\lyricsprovider.cpp" />
     <ClCompile Include="music\mediacontroller.cpp" />
     <ClCompile Include="music\musicwidgetwindow.cpp" />
+    <ClCompile Include="music\neteaseelog.cpp" />
     <ClCompile Include="managers\startupmanager.cpp" />
     <ClCompile Include="taskbar\taskbarattributeworker.cpp" />
     <ClCompile Include="main.cpp" />
@@ -113,6 +114,7 @@
     <ClInclude Include="music\lyricsprovider.hpp" />
     <ClInclude Include="music\mediacontroller.hpp" />
     <ClInclude Include="music\musicwidgetwindow.hpp" />
+    <ClInclude Include="music\neteaseelog.hpp" />
     <ClInclude Include="managers\startupmanager.hpp" />
     <ClInclude Include="taskbar\launchervisibilitysink.hpp" />
     <ClInclude Include="tray\basecontextmenu.hpp" />

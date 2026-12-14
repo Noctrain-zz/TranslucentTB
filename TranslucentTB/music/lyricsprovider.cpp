@@ -65,11 +65,11 @@ void LyricsProvider::CancelPending() noexcept
 	m_State->Generation.fetch_add(1, std::memory_order_acq_rel);
 }
 
-uint64_t LyricsProvider::RequestLyrics(std::wstring title, std::wstring artist, int64_t durationMs, bool needCover, Callback callback)
+uint64_t LyricsProvider::RequestLyrics(std::wstring title, std::wstring artist, int64_t durationMs, bool needCover, Callback callback, int64_t neteaseSongId)
 {
 	auto state = m_State;
 	const uint64_t gen = state->Generation.fetch_add(1, std::memory_order_acq_rel) + 1;
-	if (title.empty())
+	if (title.empty() && neteaseSongId <= 0)
 	{
 		if (callback)
 		{
@@ -78,7 +78,9 @@ uint64_t LyricsProvider::RequestLyrics(std::wstring title, std::wstring artist, 
 		return gen;
 	}
 
-	const std::wstring cacheKey = title + L"\n" + artist;
+	const std::wstring cacheKey = (neteaseSongId > 0)
+		? std::format(L"ncm:{}", neteaseSongId)
+		: (title + L"\n" + artist);
 	{
 		std::scoped_lock lock(state->CacheMutex);
 		if (const auto it = state->Cache.find(cacheKey); it != state->Cache.end())
@@ -94,7 +96,7 @@ uint64_t LyricsProvider::RequestLyrics(std::wstring title, std::wstring artist, 
 		}
 	}
 
-	std::thread([state = std::move(state), gen, title = std::move(title), artist = std::move(artist), durationMs, needCover, cacheKey, callback = std::move(callback)]() mutable
+	std::thread([state = std::move(state), gen, title = std::move(title), artist = std::move(artist), durationMs, needCover, neteaseSongId, cacheKey, callback = std::move(callback)]() mutable
 	{
 		if (state->Destroyed.load(std::memory_order_acquire) || state->Generation.load(std::memory_order_acquire) != gen)
 		{
@@ -102,12 +104,19 @@ uint64_t LyricsProvider::RequestLyrics(std::wstring title, std::wstring artist, 
 		}
 
 		LyricFetchResult result;
-		if (auto netease = FetchFromNetEase(title, artist, durationMs, needCover))
+		if (neteaseSongId > 0)
+		{
+			if (auto byId = FetchFromNetEaseById(neteaseSongId, durationMs, needCover))
+			{
+				result = std::move(*byId);
+			}
+		}
+		else if (auto netease = FetchFromNetEase(title, artist, durationMs, needCover))
 		{
 			result = std::move(*netease);
 		}
 
-		if (!result.Lyrics.HasSynced && !state->Destroyed.load(std::memory_order_acquire) && state->Generation.load(std::memory_order_acquire) == gen)
+		if (!result.Lyrics.HasSynced && !title.empty() && !state->Destroyed.load(std::memory_order_acquire) && state->Generation.load(std::memory_order_acquire) == gen)
 		{
 			if (auto lrclib = FetchFromLrcLib(title, artist, durationMs); lrclib && lrclib->HasSynced)
 			{
@@ -506,6 +515,73 @@ ActiveLyricInfo LyricsProvider::GetActiveLineInfo(const LyricTrack &track, int64
 	return res;
 }
 
+std::optional<LyricFetchResult> LyricsProvider::FetchFromNetEaseById(int64_t songId, int64_t durationMs, bool needCover)
+{
+	if (songId <= 0)
+	{
+		return std::nullopt;
+	}
+
+	const std::wstring headers = L"Referer: https://music.163.com/\r\nAccept: application/json\r\n";
+	LyricFetchResult res;
+	res.DurationMs = durationMs;
+
+	// Fetch synced lyrics directly by exact NetEase songId
+	const std::wstring lyricPath = std::format(L"/api/song/lyric?id={}&lv=1&tv=1", songId);
+	const std::string lyricJson = HttpGetRaw(L"music.163.com", lyricPath, true, headers);
+	if (!lyricJson.empty())
+	{
+		rapidjson::Document lyricDoc;
+		lyricDoc.Parse(lyricJson.c_str(), lyricJson.size());
+		if (!lyricDoc.HasParseError() && lyricDoc.IsObject() && lyricDoc.HasMember("lrc") && lyricDoc["lrc"].IsObject())
+		{
+			const auto &lrcObj = lyricDoc["lrc"];
+			if (lrcObj.HasMember("lyric") && lrcObj["lyric"].IsString())
+			{
+				res.Lyrics = ParseLrc(Utf8ToWide(lrcObj["lyric"].GetString()));
+			}
+		}
+	}
+
+	if (needCover || res.DurationMs <= 0)
+	{
+		const std::wstring detailPath = std::format(L"/api/song/detail?id={}&ids=%5B{}%5D", songId, songId);
+		const std::string detailJson = HttpGetRaw(L"music.163.com", detailPath, true, headers);
+		if (!detailJson.empty())
+		{
+			rapidjson::Document d;
+			d.Parse(detailJson.c_str(), detailJson.size());
+			if (!d.HasParseError() && d.IsObject() && d.HasMember("songs") && d["songs"].IsArray() && !d["songs"].Empty())
+			{
+				const auto &s0 = d["songs"][0];
+				if (res.DurationMs <= 0 && s0.IsObject() && s0.HasMember("duration") && s0["duration"].IsInt64())
+				{
+					res.DurationMs = s0["duration"].GetInt64();
+				}
+				if (needCover && s0.IsObject() && s0.HasMember("album") && s0["album"].IsObject())
+				{
+					const auto &alb = s0["album"];
+					if (alb.HasMember("picUrl") && alb["picUrl"].IsString())
+					{
+						std::wstring picUrl = Utf8ToWide(alb["picUrl"].GetString());
+						if (picUrl.starts_with(L"http://"))
+						{
+							picUrl.replace(0, 7, L"https://");
+						}
+						if (!picUrl.empty())
+						{
+							picUrl += L"?param=128y128";
+							res.CoverBytes = HttpGetUrlBytes(picUrl);
+						}
+					}
+				}
+			}
+		}
+	}
+
+	return res;
+}
+
 std::optional<LyricFetchResult> LyricsProvider::FetchFromNetEase(const std::wstring &title, const std::wstring &artist, int64_t durationMs, bool needCover)
 {
 	const std::wstring cleanTitle = CleanQueryToken(title);
@@ -626,60 +702,7 @@ std::optional<LyricFetchResult> LyricsProvider::FetchFromNetEase(const std::wstr
 		return std::nullopt;
 	}
 
-	LyricFetchResult res;
-	res.DurationMs = bestDurationMs;
-
-	// Fetch synced lyrics
-	const std::wstring lyricPath = std::format(L"/api/song/lyric?id={}&lv=1&tv=1", bestSongId);
-	const std::string lyricJson = HttpGetRaw(L"music.163.com", lyricPath, true, headers);
-	if (!lyricJson.empty())
-	{
-		rapidjson::Document lyricDoc;
-		lyricDoc.Parse(lyricJson.c_str(), lyricJson.size());
-		if (!lyricDoc.HasParseError() && lyricDoc.IsObject() && lyricDoc.HasMember("lrc") && lyricDoc["lrc"].IsObject())
-		{
-			const auto &lrcObj = lyricDoc["lrc"];
-			if (lrcObj.HasMember("lyric") && lrcObj["lyric"].IsString())
-			{
-				res.Lyrics = ParseLrc(Utf8ToWide(lrcObj["lyric"].GetString()));
-			}
-		}
-	}
-
-	// Fetch compact album cover art when SMTC did not provide one
-	if (needCover)
-	{
-		const std::wstring detailPath = std::format(L"/api/song/detail?id={}&ids=%5B{}%5D", bestSongId, bestSongId);
-		const std::string detailJson = HttpGetRaw(L"music.163.com", detailPath, true, headers);
-		if (!detailJson.empty())
-		{
-			rapidjson::Document d;
-			d.Parse(detailJson.c_str(), detailJson.size());
-			if (!d.HasParseError() && d.IsObject() && d.HasMember("songs") && d["songs"].IsArray() && !d["songs"].Empty())
-			{
-				const auto &s0 = d["songs"][0];
-				if (s0.IsObject() && s0.HasMember("album") && s0["album"].IsObject())
-				{
-					const auto &alb = s0["album"];
-					if (alb.HasMember("picUrl") && alb["picUrl"].IsString())
-					{
-						std::wstring picUrl = Utf8ToWide(alb["picUrl"].GetString());
-						if (picUrl.starts_with(L"http://"))
-						{
-							picUrl.replace(0, 7, L"https://");
-						}
-						if (!picUrl.empty())
-						{
-							picUrl += L"?param=128y128";
-							res.CoverBytes = HttpGetUrlBytes(picUrl);
-						}
-					}
-				}
-			}
-		}
-	}
-
-	return res;
+	return FetchFromNetEaseById(bestSongId, bestDurationMs > 0 ? bestDurationMs : durationMs, needCover);
 }
 
 std::optional<LyricTrack> LyricsProvider::FetchFromLrcLib(const std::wstring &title, const std::wstring &artist, int64_t durationMs)

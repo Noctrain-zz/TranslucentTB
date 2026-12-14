@@ -422,7 +422,7 @@ void MediaController::UpdateTimeline(const Session &session)
 	}
 }
 
-void MediaController::TriggerLyricsFetchLocked(const std::wstring &title, const std::wstring &artist, int64_t durationMs, bool needCover)
+void MediaController::TriggerLyricsFetchLocked(const std::wstring &title, const std::wstring &artist, int64_t durationMs, bool needCover, int64_t neteaseSongId)
 {
 	auto alive = m_Alive;
 	const uint64_t gen = m_LyricsProvider.RequestLyrics(title, artist, durationMs, needCover,
@@ -451,7 +451,8 @@ void MediaController::TriggerLyricsFetchLocked(const std::wstring &title, const 
 				}
 			}
 			NotifyChanged();
-		});
+		},
+		neteaseSongId);
 	m_ActiveLyricGen = gen;
 }
 
@@ -648,9 +649,11 @@ void MediaController::PollFallbackPlayers()
 
 	// Detect NetEase Cloud Music desktop window (OrpheusBrowserHost)
 	HWND cmWnd = FindWindowW(L"OrpheusBrowserHost", nullptr);
+	DWORD cmPid = 0;
 	std::wstring rawTitle;
 	if (cmWnd)
 	{
+		GetWindowThreadProcessId(cmWnd, &cmPid);
 		wchar_t buf[512] {};
 		const int len = GetWindowTextW(cmWnd, buf, 512);
 		if (len > 0)
@@ -664,12 +667,17 @@ void MediaController::PollFallbackPlayers()
 
 	if (!cmWnd || !validTrackTitle)
 	{
+		if (!cmWnd)
+		{
+			m_ElogTracker.Reset();
+		}
 		bool changed = false;
 		{
 			std::scoped_lock lock(m_Mutex);
 			if (m_UsingFallbackPlayer)
 			{
 				m_UsingFallbackPlayer = false;
+				m_FallbackSongId = 0;
 				m_State.HasSession = false;
 				m_State.IsPlaying = false;
 				m_State.Title.clear();
@@ -703,28 +711,43 @@ void MediaController::PollFallbackPlayers()
 	}
 
 	const auto now = std::chrono::steady_clock::now();
-	bool needAudioCheck = (now - m_LastAudioCheck) >= std::chrono::milliseconds(350);
-	{
-		std::scoped_lock lock(m_Mutex);
-		if (!m_UsingFallbackPlayer || m_State.Title != title || m_State.Artist != artist)
-		{
-			needAudioCheck = true;
-		}
-	}
 
-	bool isAudioActive = m_CachedAudioActive;
-	if (needAudioCheck)
+	// Primary precision source for NetEase 3.x: cloudmusic.elog real-time playback log
+	// Gives exact songId, duration, play/pause state, and millisecond position even on mid-song startup or seek!
+	const bool hasElog = m_ElogTracker.Poll(cmPid);
+	const NetEaseElogState elog = m_ElogTracker.State();
+	const int64_t elogPosMs = hasElog ? m_ElogTracker.GetCurrentPositionMs() : 0;
+
+	bool isAudioActive = false;
+	if (hasElog)
 	{
-		isAudioActive = IsProcessPlayingAudio(L"cloudmusic.exe");
-		m_CachedAudioActive = isAudioActive;
-		m_LastAudioCheck = now;
+		isAudioActive = elog.IsPlaying;
+	}
+	else
+	{
+		bool needAudioCheck = (now - m_LastAudioCheck) >= std::chrono::milliseconds(350);
+		{
+			std::scoped_lock lock(m_Mutex);
+			if (!m_UsingFallbackPlayer || m_State.Title != title || m_State.Artist != artist)
+			{
+				needAudioCheck = true;
+			}
+		}
+
+		isAudioActive = m_CachedAudioActive;
+		if (needAudioCheck)
+		{
+			isAudioActive = IsProcessPlayingAudio(L"cloudmusic.exe");
+			m_CachedAudioActive = isAudioActive;
+			m_LastAudioCheck = now;
+		}
 	}
 
 	bool changed = false;
 
 	{
 		std::scoped_lock lock(m_Mutex);
-		// Re-check SMTC didn't take over while we probed WASAPI
+		// Re-check SMTC didn't take over while we probed
 		if (!m_UsingFallbackPlayer && m_Session && m_State.HasSession && m_State.IsPlaying)
 		{
 			return;
@@ -737,22 +760,45 @@ void MediaController::PollFallbackPlayers()
 		}
 
 		const bool wasAlreadyFallback = m_UsingFallbackPlayer;
-		const bool trackChanged = (!m_UsingFallbackPlayer || m_State.Title != title || m_State.Artist != artist);
+		const int64_t newSongId = hasElog ? elog.SongId : 0;
+		const bool songIdChanged = (newSongId > 0 && m_FallbackSongId != newSongId);
+		const bool trackChanged = (!m_UsingFallbackPlayer || m_State.Title != title || m_State.Artist != artist || songIdChanged);
 		const bool playStateChanged = (m_State.IsPlaying != isAudioActive || !m_State.HasSession);
 
-		// Handle single-song repeat loop: if playback exceeds track duration while still active, wrap back to 0
-		if (!trackChanged && m_UsingFallbackPlayer && m_State.IsPlaying && isAudioActive && m_State.DurationMs > 0)
+		// Keep exact millisecond sync with cloudmusic.elog across seeks, pauses, and mid-song startup
+		bool posResynced = false;
+		if (!trackChanged && hasElog && m_UsingFallbackPlayer)
 		{
+			int64_t curEstimate = m_BasePositionMs;
+			if (m_State.IsPlaying && m_BaseTimestamp.time_since_epoch().count() > 0)
+			{
+				curEstimate += std::chrono::duration_cast<std::chrono::milliseconds>(now - m_BaseTimestamp).count();
+			}
+			if (std::abs(curEstimate - elogPosMs) > 250)
+			{
+				m_BasePositionMs = elogPosMs;
+				m_BaseTimestamp = now;
+				posResynced = true;
+			}
+			if (elog.DurationMs > 0 && m_State.DurationMs != elog.DurationMs)
+			{
+				m_State.DurationMs = elog.DurationMs;
+				posResynced = true;
+			}
+		}
+		else if (!trackChanged && !hasElog && m_UsingFallbackPlayer && m_State.IsPlaying && isAudioActive && m_State.DurationMs > 0)
+		{
+			// Single-song repeat fallback when elog is unavailable
 			const auto elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(now - m_BaseTimestamp).count();
 			if (m_BasePositionMs + elapsed > m_State.DurationMs + 1200)
 			{
 				m_BasePositionMs = 250;
 				m_BaseTimestamp = now;
-				changed = true;
+				posResynced = true;
 			}
 		}
 
-		if (trackChanged || playStateChanged)
+		if (trackChanged || playStateChanged || posResynced)
 		{
 			m_UsingFallbackPlayer = true;
 			m_State.HasSession = true;
@@ -762,33 +808,45 @@ void MediaController::PollFallbackPlayers()
 
 			if (trackChanged)
 			{
+				m_FallbackSongId = newSongId;
 				m_State.Title = title;
 				m_State.Artist = artist;
 				m_State.Album.clear();
 				m_State.CoverBytes.clear();
 				m_State.Lyrics = {};
-				m_State.DurationMs = 0;
-				// Compensate slightly (~250ms) for NetEase window title update lag when switching tracks
-				m_BasePositionMs = wasAlreadyFallback ? 250 : 0;
+				m_State.DurationMs = (hasElog && elog.DurationMs > 0) ? elog.DurationMs : 0;
+				m_BasePositionMs = hasElog ? elogPosMs : (wasAlreadyFallback ? 250 : 0);
 				m_BaseTimestamp = now;
-				m_HasSmtcTimeline = false;
+				m_HasSmtcTimeline = hasElog;
 				m_State.TrackVersion++;
 				m_State.CoverVersion++;
 				m_State.LyricsVersion++;
-				TriggerLyricsFetchLocked(title, artist, 0, true);
+				TriggerLyricsFetchLocked(title, artist, m_State.DurationMs, true, newSongId);
 			}
-			else
+			else if (playStateChanged)
 			{
-				if (m_State.IsPlaying && !isAudioActive)
+				if (hasElog)
 				{
-					const auto elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(now - m_BaseTimestamp).count();
-					m_BasePositionMs = std::max<int64_t>(0, m_BasePositionMs + elapsed);
+					m_BasePositionMs = elogPosMs;
 					m_BaseTimestamp = now;
-					m_State.LastPausedTime = now;
+					if (!isAudioActive)
+					{
+						m_State.LastPausedTime = now;
+					}
 				}
-				else if (!m_State.IsPlaying && isAudioActive)
+				else
 				{
-					m_BaseTimestamp = now;
+					if (m_State.IsPlaying && !isAudioActive)
+					{
+						const auto elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(now - m_BaseTimestamp).count();
+						m_BasePositionMs = std::max<int64_t>(0, m_BasePositionMs + elapsed);
+						m_BaseTimestamp = now;
+						m_State.LastPausedTime = now;
+					}
+					else if (!m_State.IsPlaying && isAudioActive)
+					{
+						m_BaseTimestamp = now;
+					}
 				}
 			}
 

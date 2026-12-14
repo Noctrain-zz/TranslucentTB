@@ -44,7 +44,7 @@ public:
 	LyricsProvider &operator=(const LyricsProvider &) = delete;
 
 	// Requests lyrics (and optionally cover art) asynchronously. Calls callback on a background thread if generation is still current.
-	uint64_t RequestLyrics(std::wstring title, std::wstring artist, int64_t durationMs, bool needCover, Callback callback);
+	uint64_t RequestLyrics(std::wstring title, std::wstring artist, int64_t durationMs, bool needCover, Callback callback, int64_t neteaseSongId = 0);
 	void CancelPending() noexcept;
 
 	static LyricTrack ParseLrc(const std::wstring &lrcText);
@@ -59,6 +59,7 @@ private:
 	static std::wstring UrlEncode(const std::wstring &text);
 	static std::wstring CleanQueryToken(const std::wstring &text);
 
+	static std::optional<LyricFetchResult> FetchFromNetEaseById(int64_t songId, int64_t durationMs, bool needCover);
 	static std::optional<LyricFetchResult> FetchFromNetEase(const std::wstring &title, const std::wstring &artist, int64_t durationMs, bool needCover);
 	static std::optional<LyricTrack> FetchFromLrcLib(const std::wstring &title, const std::wstring &artist, int64_t durationMs);
 
